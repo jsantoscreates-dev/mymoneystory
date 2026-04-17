@@ -172,7 +172,6 @@ export function RollingNumber({
         if (t.type !== 'digit') return;
 
         const targetDigit = safeDigit(t.ch);
-        const prevDigit = prevDigitMap.get(t.key) ?? targetDigit;
         const currentIndex = current[t.key] ?? 10 + targetDigit; // Start at cycle 1 for initial reveal
 
         // Calculate next index ensuring upward motion

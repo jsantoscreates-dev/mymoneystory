@@ -1,7 +1,7 @@
 import { colors, spacing } from '../tokens';
 import { animate, motion, useReducedMotion } from 'framer-motion';
 import { useEffect, useRef, useState } from 'react';
-import { MOTION_EASE_BAR, MOTION_EASE_ROLLING, overviewMotion } from '../motionTokens';
+import { MOTION_EASE_BAR, overviewMotion } from '../motionTokens';
 import { RollingNumber } from './RollingNumber';
 import type { CategoryStat } from '../demo/types';
 
