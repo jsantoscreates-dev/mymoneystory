@@ -25,6 +25,11 @@ function startOfDay(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+/** First day of the month — used as the canonical “visible month” anchor. */
+function startOfMonth(d: Date) {
+  return new Date(d.getFullYear(), d.getMonth(), 1);
+}
+
 function isSameDay(a: Date, b: Date) {
   return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 }
@@ -39,9 +44,9 @@ function monthLabel(d: Date) {
   return d.toLocaleString(undefined, { month: 'long', year: 'numeric' });
 }
 
-function buildCalendarGrid(viewDate: Date) {
-  const year = viewDate.getFullYear();
-  const month = viewDate.getMonth();
+function buildCalendarGrid(visibleMonth: Date) {
+  const year = visibleMonth.getFullYear();
+  const month = visibleMonth.getMonth();
   const firstOfMonth = new Date(year, month, 1);
   // JS: 0=Sun..6=Sat. We want Monday start.
   const firstWeekdayMon0 = (firstOfMonth.getDay() + 6) % 7;
@@ -57,15 +62,22 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
   const today = useMemo(() => startOfDay(new Date()), []);
   const selected = useMemo(() => (value ? startOfDay(value) : null), [value]);
 
-  const [viewDate, setViewDate] = useState<Date>(() => selected ?? today);
+  /** Visible calendar month — ONLY header arrows may change this while the panel is open. */
+  const [visibleMonth, setVisibleMonth] = useState<Date>(() => startOfMonth(selected ?? today));
   const [focusDate, setFocusDate] = useState<Date>(() => selected ?? today);
+  const focusDateRef = useRef(focusDate);
+  focusDateRef.current = focusDate;
 
+  // When the panel opens (false → true), align focus to selected or today.
+  // IMPORTANT: we do NOT sync `visibleMonth` from `selected` here.
+  // Visible month must be controlled *only* by the month navigation arrows.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (!open) return;
-    // When opening, align view/focus to selected or today
-    const base = selected ?? today;
-    setViewDate(base);
-    setFocusDate(base);
+    if (open && !wasOpenRef.current) {
+      const base = selected ?? today;
+      setFocusDate(startOfDay(base));
+    }
+    wasOpenRef.current = open;
   }, [open, selected, today]);
 
   const close = useCallback(() => setOpen(false), []);
@@ -148,7 +160,14 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
     return () => document.removeEventListener('keydown', handleKey);
   }, [open, close]);
 
-  const grid = useMemo(() => buildCalendarGrid(viewDate), [viewDate]);
+  const grid = useMemo(() => buildCalendarGrid(visibleMonth), [visibleMonth]);
+
+  const moveFocusByDays = (delta: number) => {
+    const next = addDays(focusDateRef.current, delta);
+    focusDateRef.current = next;
+    setFocusDate(next);
+    // Visible month is changed only via header arrows (see requirements).
+  };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (!open) {
@@ -161,29 +180,22 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
 
     if (e.key === 'ArrowLeft') {
       e.preventDefault();
-      setFocusDate((d) => addDays(d, -1));
+      moveFocusByDays(-1);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
-      setFocusDate((d) => addDays(d, 1));
+      moveFocusByDays(1);
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      setFocusDate((d) => addDays(d, -7));
+      moveFocusByDays(-7);
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      setFocusDate((d) => addDays(d, 7));
+      moveFocusByDays(7);
     } else if (e.key === 'Enter' || e.key === ' ') {
       e.preventDefault();
       onChange(startOfDay(focusDate));
       close();
     }
   };
-
-  // Keep view month in sync when focus moves across months
-  useEffect(() => {
-    if (!open) return;
-    if (focusDate.getFullYear() === viewDate.getFullYear() && focusDate.getMonth() === viewDate.getMonth()) return;
-    setViewDate(new Date(focusDate.getFullYear(), focusDate.getMonth(), 1));
-  }, [focusDate, viewDate, open]);
 
   const panel = open
     ? createPortal(
@@ -205,7 +217,7 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
               type="button"
               className="dp-nav"
               aria-label="Previous month"
-              onClick={() => setViewDate((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
+              onClick={() => setVisibleMonth((d) => new Date(d.getFullYear(), d.getMonth() - 1, 1))}
             >
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M14.5 7L9.5 12L14.5 17" stroke="#1a1a1a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -213,14 +225,14 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
             </button>
 
             <div className="dp-month" aria-live="polite">
-              {monthLabel(viewDate)}
+              {monthLabel(visibleMonth)}
             </div>
 
             <button
               type="button"
               className="dp-nav"
               aria-label="Next month"
-              onClick={() => setViewDate((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
+              onClick={() => setVisibleMonth((d) => new Date(d.getFullYear(), d.getMonth() + 1, 1))}
             >
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <path d="M9.5 7L14.5 12L9.5 17" stroke="#1a1a1a" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -237,9 +249,15 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
               ))}
             </div>
 
-            <div className="dp-grid" role="grid" aria-label="Calendar">
+            <div
+              className="dp-grid"
+              role="grid"
+              aria-label="Calendar"
+              key={`${visibleMonth.getFullYear()}-${visibleMonth.getMonth()}`}
+            >
               {grid.map((d) => {
-                const inMonth = d.getMonth() === viewDate.getMonth() && d.getFullYear() === viewDate.getFullYear();
+                const inMonth =
+                  d.getMonth() === visibleMonth.getMonth() && d.getFullYear() === visibleMonth.getFullYear();
                 const isToday = isSameDay(d, today);
                 const isSelected = selected ? isSameDay(d, selected) : false;
                 const isFocused = isSameDay(d, focusDate);
@@ -261,6 +279,7 @@ export function DatePicker({ value, onChange, placeholder = '00/00/0000', ariaLa
                     onMouseEnter={() => setFocusDate(d)}
                     onClick={() => {
                       onChange(startOfDay(d));
+                      setFocusDate(startOfDay(d));
                       close();
                     }}
                     aria-selected={isSelected}

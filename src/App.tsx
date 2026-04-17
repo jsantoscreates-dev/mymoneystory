@@ -19,7 +19,7 @@ type TabId = 'history' | 'overview' | 'summary';
 function tabFromHash(): TabId {
   const h = window.location.hash.replace(/^#/, '');
   if (h === 'history' || h === 'overview' || h === 'summary') return h;
-  return 'summary';
+  return 'overview';
 }
 
 function App() {
@@ -34,7 +34,9 @@ function App() {
 
   useEffect(() => {
     if (!window.location.hash) {
-      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#summary`);
+      const url = new URL(window.location.href);
+      url.hash = 'overview';
+      window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
     }
   }, []);
 

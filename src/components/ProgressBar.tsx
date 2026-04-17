@@ -1,9 +1,18 @@
 import { colors, spacing } from '../tokens';
 import { animate, motion, useReducedMotion } from 'framer-motion';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { MOTION_EASE_BAR, MOTION_EASE_ROLLING, overviewMotion } from '../motionTokens';
 import { RollingNumber } from './RollingNumber';
-import { MOTION_EASE_OUT_PREMIUM, overviewMotion } from '../motionTokens';
 import type { CategoryStat } from '../demo/types';
+
+function safeNumber(v: unknown) {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatEuro(n: number) {
+  return `${n.toFixed(2)}€`;
+}
 
 interface ProgressBarProps {
   category: CategoryStat;
@@ -21,26 +30,49 @@ export function ProgressBar({
   const { name, amount, percent, color, fillPercent, trackColor } = category;
   const reduceMotion = useReducedMotion();
   const rowDelay = baseDelaySeconds + rowIndex * rowStaggerSeconds;
-  const [percentText, setPercentText] = useState(() => `${percent}%`);
 
+  // Track mount state
+  const hasAnimatedRef = useRef(false);
+  const prevPercentRef = useRef(percent);
+
+  const [displayPercent, setDisplayPercent] = useState(percent);
+
+  // Animate percentage text when percent changes
   useEffect(() => {
+    const isInitialAnimation = !hasAnimatedRef.current;
+    const fromValue = isInitialAnimation ? 0 : prevPercentRef.current;
+    const toValue = percent;
+    const delay = isInitialAnimation ? rowDelay : 0;
+
+    // Update prev ref for next animation
+    prevPercentRef.current = percent;
+    hasAnimatedRef.current = true;
+
     if (reduceMotion) {
-      setPercentText(`${percent}%`);
+      setDisplayPercent(percent);
       return;
     }
 
-    // Keep the percentage count synchronized with the bar fill:
-    // same delay, duration, and ease curve.
-    setPercentText('0%');
-    const controls = animate(0, percent, {
+    // Skip animation if values are the same
+    if (fromValue === toValue && !isInitialAnimation) {
+      setDisplayPercent(percent);
+      return;
+    }
+
+    const controls = animate(fromValue, toValue, {
       duration: overviewMotion.categoryBarDuration,
-      ease: MOTION_EASE_OUT_PREMIUM,
-      delay: rowDelay,
-      onUpdate: (latest) => setPercentText(`${Math.round(latest)}%`),
+      ease: MOTION_EASE_BAR,
+      delay,
+      onUpdate: (latest) => {
+        setDisplayPercent(Math.round(latest));
+      },
     });
 
     return () => controls.stop();
   }, [percent, reduceMotion, rowDelay]);
+
+  // Use initial delay only on first render
+  const shouldUseInitialDelay = !hasAnimatedRef.current;
 
   return (
     <div className="category-row">
@@ -53,7 +85,7 @@ export function ProgressBar({
           <div style={{ position: 'absolute', inset: 0, backgroundColor: trackColor, borderRadius: 16 }} />
 
           <motion.div
-            key={`${name}-${fillPercent}`}
+            key={name}
             style={{
               position: 'absolute',
               top: 0,
@@ -70,8 +102,8 @@ export function ProgressBar({
                 ? { duration: 0 }
                 : {
                     duration: overviewMotion.categoryBarDuration,
-                    ease: MOTION_EASE_OUT_PREMIUM,
-                    delay: rowDelay,
+                    ease: MOTION_EASE_BAR,
+                    delay: shouldUseInitialDelay ? rowDelay : 0,
                   }
             }
           />
@@ -90,31 +122,16 @@ export function ProgressBar({
               pointerEvents: 'none',
             }}
           >
-            {percentText}
+            {displayPercent}%
           </span>
 
-          <span
+          <RollingNumber
+            value={safeNumber(amount)}
+            format={formatEuro}
             className="bar-amount"
-            style={{
-              position: 'absolute',
-              right: 16,
-              top: '50%',
-              transform: 'translateY(-50%)',
-              fontWeight: 500,
-              color: colors.primary,
-              pointerEvents: 'none',
-              whiteSpace: 'nowrap',
-            }}
-          >
-            <RollingNumber
-              value={amount}
-              format={(n) => `${n.toFixed(2)}€`}
-              durationSeconds={overviewMotion.categoryAmountDuration}
-              ease={MOTION_EASE_OUT_PREMIUM}
-              staggerSeconds={0.02}
-              delaySeconds={rowDelay + 0.04}
-            />
-          </span>
+            durationSeconds={overviewMotion.categoryAmountDuration}
+            delaySeconds={shouldUseInitialDelay ? rowDelay + overviewMotion.categoryAmountDelay : 0}
+          />
         </div>
       </div>
     </div>

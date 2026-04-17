@@ -8,6 +8,20 @@ export const MOTION_EASE_OUT_PREMIUM: CubicBezier = [0.16, 1, 0.3, 1];
 export const MOTION_EASE_SOFT: CubicBezier = [0.22, 1, 0.36, 1];
 export const MOTION_EASE_GENTLE: CubicBezier = [0.39, 0.575, 0.565, 1];
 
+/**
+ * Rolling number easing: fast launch, smooth deceleration.
+ * cubic-bezier(0.12, 0.78, 0.22, 1)
+ * Starts quickly, then eases elegantly into final value.
+ */
+export const MOTION_EASE_ROLLING: CubicBezier = [0.12, 0.78, 0.22, 1];
+
+/**
+ * Bar fill easing: soft and coordinated.
+ * cubic-bezier(0.25, 0.46, 0.45, 0.94) — easeOutQuad
+ * Smooth and coherent with the rolling number.
+ */
+export const MOTION_EASE_BAR: CubicBezier = [0.25, 0.46, 0.45, 0.94];
+
 export const motionDurations = {
   /** Page/tab fade-through transitions */
   page: 0.28,
@@ -18,21 +32,36 @@ export const motionDurations = {
 } as const;
 
 export const overviewMotion = {
-  /** Hero rolling number (primary) */
-  heroNumberDuration: 1.5,
+  /**
+   * Hero rolling number — leads the sequence.
+   * Duration: 1.32s (1320ms)
+   * Fast launch, smooth deceleration.
+   */
+  heroNumberDuration: 1.32,
 
   /**
-   * Category section overlaps the hero roll.
-   * Target: ~25–35% into the 1.25s hero timeline (≈0.35s).
+   * Category bars start at 680ms — while hero is ~52% complete.
+   * Earlier overlap creates a more fluid, coordinated feel.
    */
-  categoriesStartDelay: 0.42,
-  /** Subtle premium stagger between rows */
-  categoryRowStagger: 0.096,
+  categoriesStartDelay: 0.68,
 
-  /** Category bar fill (secondary) */
-  categoryBarDuration: 1.2,
+  /**
+   * Subtle stagger between category rows.
+   * Each row starts 85ms after the previous.
+   */
+  categoryRowStagger: 0.085,
 
-  /** Category amount rolling digits (secondary, related to hero) */
-  categoryAmountDuration: 1.26,
+  /**
+   * Category bar fill duration.
+   * Duration: 980ms — slightly shorter for snappier feel.
+   */
+  categoryBarDuration: 0.98,
+
+  /**
+   * Category amount rolling digits.
+   * Starts 120ms after its bar begins.
+   */
+  categoryAmountDuration: 0.98,
+  categoryAmountDelay: 0.12,
 } as const;
 

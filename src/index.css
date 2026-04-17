@@ -546,7 +546,7 @@ textarea:focus-within {
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 32px;
 }
 
 .summary-txn-row {
@@ -830,6 +830,14 @@ textarea:focus-within {
 
 /* ── Progress bar amount (32px desktop → smaller on mobile) ─ */
 .bar-amount {
+  position: absolute;
+  right: 16px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-weight: 500;
+  color: var(--color-text-primary);
+  pointer-events: none;
+  white-space: nowrap;
   font-size: 32px;
   line-height: 40px;
   letter-spacing: -0.32px;
@@ -890,7 +898,7 @@ textarea:focus-within {
 }
 .history-row-info {
   display: flex;
-  gap: var(--gap-section-lg);
+  gap: 40px;
   align-items: center;
 }
 .history-row-actions {
@@ -1395,11 +1403,24 @@ textarea:focus-within {
   text-align: center;
 }
 
+@keyframes dp-grid-month-transition {
+  from {
+    opacity: 0.9;
+    transform: translateX(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 .dp-grid {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   column-gap: var(--gap-related);
   row-gap: var(--space-1);
+  /* Runs on mount only; month changes remount the grid via `key` on visible month. */
+  animation: dp-grid-month-transition 160ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .dp-day {
   height: 36px;

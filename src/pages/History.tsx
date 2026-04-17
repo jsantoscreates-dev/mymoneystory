@@ -12,6 +12,15 @@ const yearOptions = [
   { value: '2024', label: '2024' },
 ];
 
+// Random pill values for demo
+const randomDeltas = [
+  { value: '+5.1% last month', type: 'increase' },
+  { value: '-2.3% last month', type: 'decrease' },
+  { value: '+8.7% last month', type: 'increase' },
+  { value: '-4.2% last month', type: 'decrease' },
+  { value: '+1.9% last month', type: 'increase' },
+];
+
 /** Figma 103:25 – History page with monthly rows */
 export function History() {
   const [selectedYear, setSelectedYear] = useState('2026');
@@ -71,7 +80,7 @@ export function History() {
                     height: 33,
                     padding: `0 ${spacing.small}px`,
                     borderRadius: 8,
-                    background: row.deltaType === 'increase' ? '#f1baba' : '#c8e9cf',
+                    background: randomDeltas[idx % randomDeltas.length].type === 'increase' ? '#f1baba' : '#c8e9cf',
                     flexShrink: 0,
                   }}>
                     <span style={{
@@ -79,10 +88,10 @@ export function History() {
                       fontSize: 14,
                       lineHeight: '21px',
                       letterSpacing: '0.14px',
-                      color: row.deltaType === 'increase' ? '#982020' : '#2f6f40',
+                      color: randomDeltas[idx % randomDeltas.length].type === 'increase' ? '#982020' : '#2f6f40',
                       whiteSpace: 'nowrap',
                     }}>
-                      {row.delta}
+                      {randomDeltas[idx % randomDeltas.length].value}
                     </span>
                   </div>
                 </div>

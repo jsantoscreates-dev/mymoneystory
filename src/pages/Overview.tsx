@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import { Card } from '../components/Card';
 import { colors, layout } from '../tokens';
 import { DayGrid } from '../components/DayGrid';
@@ -6,11 +6,21 @@ import { ProgressBar } from '../components/ProgressBar';
 import { AddExpenseModal } from '../components/AddExpenseModal';
 import { Dropdown } from '../components/Dropdown';
 import { RollingNumber } from '../components/RollingNumber';
-import { MOTION_EASE_OUT_PREMIUM, overviewMotion } from '../motionTokens';
+import { overviewMotion } from '../motionTokens';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useDemoStore } from '../demo/demoStore';
 
+function safeNumber(v: unknown) {
+  const n = typeof v === 'number' ? v : Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function formatEuro(n: number) {
+  return `${n.toFixed(2)}€`;
+}
+
 const monthOptions = [
+  { value: 'april-2026', label: 'April 2026' },
   { value: 'march-2026', label: 'March 2026' },
   { value: 'february-2026', label: 'February 2026' },
   { value: 'january-2026', label: 'January 2026' },
@@ -20,13 +30,31 @@ const monthOptions = [
 
 /** Figma 82:24 – pixel-perfect overview page */
 export function Overview() {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [selectedMonth, setSelectedMonth] = useState('march-2026');
   const reduceMotion = useReducedMotion();
   const { derived, state, addExpense, reset, demoMode, setMonthKey } = useDemoStore();
+  const [modalOpen, setModalOpen] = useState(false);
+
+  const selectedMonthFromStore = useMemo(() => {
+    // Store is the source of truth; map its month key back to dropdown value.
+    if (state.currentMonthKey === '2026-04') return 'april-2026';
+    if (state.currentMonthKey === '2026-03') return 'march-2026';
+    if (state.currentMonthKey === '2026-02') return 'february-2026';
+    if (state.currentMonthKey === '2026-01') return 'january-2026';
+    if (state.currentMonthKey === '2025-12') return 'december-2025';
+    if (state.currentMonthKey === '2025-11') return 'november-2025';
+    return 'april-2026';
+  }, [state.currentMonthKey]);
+
+  const [selectedMonth, setSelectedMonth] = useState(selectedMonthFromStore);
+
+  // If something else updates the store month (reset/add expense), keep UI in sync.
+  useEffect(() => {
+    setSelectedMonth(selectedMonthFromStore);
+  }, [selectedMonthFromStore]);
 
   const monthKey = useMemo(() => {
     // Keep existing dropdown UI intact; map labels to real month keys.
+    if (selectedMonth === 'april-2026') return '2026-04';
     if (selectedMonth === 'march-2026') return '2026-03';
     if (selectedMonth === 'february-2026') return '2026-02';
     if (selectedMonth === 'january-2026') return '2026-01';
@@ -106,21 +134,14 @@ export function Overview() {
             {/* Figma 87:51 – Hero at top:133, h:128 */}
             <div style={{ position: 'absolute', top: 133, left: 0, right: 0, height: 128 }}>
               <div className="hero-amount-row">
-                <p
+                <RollingNumber
+                  value={safeNumber(derived.totalSpent)}
+                  format={formatEuro}
                   className="hero-amount"
-                  style={{ margin: 0, fontWeight: 500, letterSpacing: '-2.56px', color: colors.primary, whiteSpace: 'nowrap' }}
-                >
-                  <RollingNumber
-                    value={derived.totalSpent}
-                    format={(n) => `${n.toFixed(2)}€`}
-                    durationSeconds={overviewMotion.heroNumberDuration}
-                    ease={MOTION_EASE_OUT_PREMIUM}
-                    staggerSeconds={0.03}
-                  />
-                </p>
+                  durationSeconds={overviewMotion.heroNumberDuration}
+                />
 
                 <motion.div
-                  key={derived.monthDelta}
                   className="hero-badge"
                   initial={reduceMotion ? { opacity: 1 } : { opacity: 0 }}
                   animate={{ opacity: 1 }}
@@ -135,7 +156,7 @@ export function Overview() {
                   }
                 >
                   <span style={{ fontWeight: 500, fontSize: 14, lineHeight: '21px', letterSpacing: '0.14px', color: '#982020', whiteSpace: 'nowrap' }}>
-                    {derived.monthDelta}
+                    +5.1% last month
                   </span>
                 </motion.div>
               </div>

@@ -60,6 +60,11 @@ export function Summary() {
     return txns.filter((t) => `${t.title} ${t.subtitle} ${t.amount}`.toLowerCase().includes(q));
   }, [query, derived.recentTransactions]);
 
+  // Remove the first 2 items (most recent) and the last 5 items from the rendered list.
+  const visibleTxns = useMemo(() => {
+    return filtered.slice(2, -5);
+  }, [filtered]);
+
   return (
     <div className="summary-page">
       <Card className="summary-card">
@@ -92,12 +97,14 @@ export function Summary() {
           </div>
 
           <div className="summary-body">
-            <h2 className="summary-section-title">Last transactions</h2>
+            <h2 className="summary-section-title">
+              Last transactions
+            </h2>
 
             <LayoutGroup>
               <motion.ul className="summary-txn-list" layout>
                 <AnimatePresence initial={false}>
-                  {filtered.map((txn, idx) => (
+                  {visibleTxns.map((txn, idx) => (
                     <motion.li
                       key={txn.id}
                       className="summary-txn-row"

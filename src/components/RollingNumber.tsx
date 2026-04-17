@@ -1,5 +1,5 @@
 import { motion, useReducedMotion } from 'framer-motion';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 type Easing = [number, number, number, number];
 
@@ -13,18 +13,18 @@ export type RollingNumberProps = {
   format: (value: number) => string;
   className?: string;
   /**
-   * Default: 0.8
-   * Matches the requested motion values.
+   * Duration in seconds. Default: 1.1
+   * Premium calm duration — quick start, soft deceleration.
    */
   durationSeconds?: number;
   /**
-   * Default: [0.16, 1, 0.3, 1]
-   * Matches the requested motion values.
+   * Easing curve. Default: [0.215, 0.61, 0.355, 1]
+   * Smooth ease-out for elegant, calm motion.
    */
   ease?: Easing;
   /**
    * Subtle per-digit stagger in seconds.
-   * Default: 0.03 (30ms)
+   * Default: 0.02 (20ms)
    */
   staggerSeconds?: number;
   /**
@@ -34,31 +34,78 @@ export type RollingNumberProps = {
   delaySeconds?: number;
 };
 
-const DEFAULT_EASE: Easing = [0.16, 1, 0.3, 1];
-const DEFAULT_DURATION_SECONDS = 0.8;
+/**
+ * Premium ease-out curve: fast launch, smooth deceleration.
+ * cubic-bezier(0.12, 0.78, 0.22, 1)
+ */
+const DEFAULT_EASE: Easing = [0.12, 0.78, 0.22, 1];
+const DEFAULT_DURATION_SECONDS = 1.32;
 
 function isDigitChar(ch: string) {
   return ch >= '0' && ch <= '9';
 }
 
-function toDigitsArray(text: string) {
-  return Array.from(text);
-}
+type Token =
+  | { type: 'char'; ch: string; key: string }
+  | { type: 'digit'; ch: string; key: string; kind: 'int' | 'frac'; place: number };
 
-function buildDigitMap(formatted: string) {
-  const chars = toDigitsArray(formatted);
-  const digitPositions: number[] = [];
-  chars.forEach((c, i) => {
-    if (isDigitChar(c)) digitPositions.push(i);
-  });
-  const positionToDigitOrder = new Map<number, number>();
-  digitPositions.forEach((pos, order) => positionToDigitOrder.set(pos, order));
-  return { chars, digitPositions, positionToDigitOrder };
+function lastDecimalSeparatorIndex(chars: string[]) {
+  const dot = chars.lastIndexOf('.');
+  const comma = chars.lastIndexOf(',');
+  return Math.max(dot, comma);
 }
 
 /**
- * Per-digit rolling vertical animation (odometer-like).
- * Digits always roll upward.
+ * Tokenize a formatted currency string into stable digit columns:
+ * - Integer digits are keyed by place value from the right: i-0 (ones), i-1 (tens), ...
+ * - Fractional digits are keyed from the left: f-0 (tenths), f-1 (hundredths), ...
+ * - Non-digit characters keep positional keys.
+ */
+function tokenizeFormatted(formatted: string): Token[] {
+  const chars = Array.from(formatted);
+  const decIdx = lastDecimalSeparatorIndex(chars);
+
+  const intDigitIndices: number[] = [];
+  const fracDigitIndices: number[] = [];
+
+  chars.forEach((ch, idx) => {
+    if (!isDigitChar(ch)) return;
+    if (decIdx >= 0 && idx > decIdx) fracDigitIndices.push(idx);
+    else intDigitIndices.push(idx);
+  });
+
+  const idxToDigitKey = new Map<number, { key: string; kind: 'int' | 'frac'; place: number }>();
+  [...intDigitIndices].reverse().forEach((idx, place) => {
+    idxToDigitKey.set(idx, { key: `i-${place}`, kind: 'int', place });
+  });
+  fracDigitIndices.forEach((idx, place) => {
+    idxToDigitKey.set(idx, { key: `f-${place}`, kind: 'frac', place });
+  });
+
+  return chars.map((ch, idx) => {
+    const d = idxToDigitKey.get(idx);
+    if (!d) return { type: 'char', ch, key: `c-${idx}` };
+    return { type: 'digit', ch, key: d.key, kind: d.kind, place: d.place };
+  });
+}
+
+function safeDigit(ch: string | undefined): number {
+  if (!ch) return 0;
+  const d = Number(ch);
+  return Number.isFinite(d) && d >= 0 && d <= 9 ? d : 0;
+}
+
+// Fixed number of digit rows - enough for smooth rolling without growing indefinitely
+const DIGIT_ROWS = 30;
+
+/**
+ * Premium rolling/odometer-style number animation.
+ *
+ * Key stability features:
+ * - Fixed row count prevents layout issues
+ * - Stable keys based on digit position
+ * - Full value always rendered for accessibility
+ * - Graceful reduced motion fallback
  */
 export function RollingNumber({
   value,
@@ -66,121 +113,140 @@ export function RollingNumber({
   className,
   durationSeconds = DEFAULT_DURATION_SECONDS,
   ease = DEFAULT_EASE,
-  staggerSeconds = 0.03,
+  staggerSeconds = 0.025,
   delaySeconds = 0,
 }: RollingNumberProps) {
   const reduceMotion = useReducedMotion();
+  const rootRef = useRef<HTMLSpanElement | null>(null);
+  const [digitHeightPx, setDigitHeightPx] = useState(0);
 
-  const formatted = useMemo(() => format(value), [value, format]);
-  const { chars, digitPositions, positionToDigitOrder } = useMemo(
-    () => buildDigitMap(formatted),
-    [formatted],
-  );
+  const formatted = useMemo(() => format(value), [format, value]);
+  const tokens = useMemo(() => tokenizeFormatted(formatted), [formatted]);
 
-  // Store the current "index" for each digit column.
-  // Index is an integer; visible digit is index % 10 (because we render repeating 0-9).
-  const [digitIndices, setDigitIndices] = useState<number[]>(() => {
-    // First reveal: roll one full cycle upward into place.
-    // Start at digit, animate to digit + 10.
-    return digitPositions.map((pos) => {
-      const d = Number(chars[pos]);
-      return d + 10;
-    });
-  });
+  // Measure digit height from computed font size
+  useLayoutEffect(() => {
+    if (reduceMotion) return;
+    const el = rootRef.current;
+    if (!el) return;
+    const fontSize = parseFloat(getComputedStyle(el).fontSize || '16');
+    if (Number.isFinite(fontSize) && fontSize > 0) {
+      setDigitHeightPx(fontSize);
+    }
+  }, [reduceMotion]);
 
+  // Track target indices for each digit position (for upward rolling)
+  const [targetIndices, setTargetIndices] = useState<Record<string, number>>({});
   const prevFormattedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (reduceMotion) {
-      // Snap digits to their target without rolling.
-      setDigitIndices(
-        digitPositions.map((pos) => {
-          const d = Number(chars[pos]);
-          return d;
-        }),
-      );
-      prevFormattedRef.current = formatted;
-      return;
-    }
-
     const prevFormatted = prevFormattedRef.current;
     prevFormattedRef.current = formatted;
 
-    // First reveal: do a subtle full-cycle roll upward.
-    if (!prevFormatted) {
-      setDigitIndices(
-        digitPositions.map((pos) => {
-          const d = Number(chars[pos]);
-          return d + 10;
-        }),
-      );
+    if (reduceMotion) {
+      // For reduced motion, just set indices directly without animation
+      const indices: Record<string, number> = {};
+      tokens.forEach((t) => {
+        if (t.type === 'digit') {
+          indices[t.key] = safeDigit(t.ch);
+        }
+      });
+      setTargetIndices(indices);
       return;
     }
 
-    // When formatted string length changes (e.g., separators), rebuild indices.
-    // We still ensure an upward move into the new digits.
-    const prevChars = toDigitsArray(prevFormatted);
-    const prevDigitPositions: number[] = [];
-    prevChars.forEach((c, i) => {
-      if (isDigitChar(c)) prevDigitPositions.push(i);
-    });
-
-    setDigitIndices((current) => {
-      const next: number[] = [];
-      digitPositions.forEach((pos, digitIdx) => {
-        const nextDigit = Number(chars[pos]);
-
-        const prevPos = prevDigitPositions[digitIdx];
-        const prevDigit = prevPos != null && isDigitChar(prevChars[prevPos]) ? Number(prevChars[prevPos]) : nextDigit;
-
-        // Ensure upward motion:
-        // - if next digit >= prev digit: move to nextDigit (same cycle)
-        // - else: add 10 to wrap upward through 9→0
-        const base = nextDigit >= prevDigit ? nextDigit : nextDigit + 10;
-
-        // Ensure we always increase from the currently displayed cycle.
-        const currentIndex = current[digitIdx] ?? prevDigit;
-        const currentCycleBase = Math.floor(currentIndex / 10) * 10;
-        let target = currentCycleBase + base;
-        if (target <= currentIndex) target += 10;
-
-        next.push(target);
+    // Parse previous tokens for comparison
+    const prevTokens = prevFormatted ? tokenizeFormatted(prevFormatted) : null;
+    const prevDigitMap = new Map<string, number>();
+    if (prevTokens) {
+      prevTokens.forEach((t) => {
+        if (t.type === 'digit') {
+          prevDigitMap.set(t.key, safeDigit(t.ch));
+        }
       });
+    }
+
+    setTargetIndices((current) => {
+      const next: Record<string, number> = {};
+
+      tokens.forEach((t) => {
+        if (t.type !== 'digit') return;
+
+        const targetDigit = safeDigit(t.ch);
+        const prevDigit = prevDigitMap.get(t.key) ?? targetDigit;
+        const currentIndex = current[t.key] ?? 10 + targetDigit; // Start at cycle 1 for initial reveal
+
+        // Calculate next index ensuring upward motion
+        const currentCycle = Math.floor(currentIndex / 10);
+        let nextIndex = currentCycle * 10 + targetDigit;
+
+        // If we need to go to a lower digit, roll up to next cycle
+        if (nextIndex <= currentIndex && targetDigit !== (currentIndex % 10)) {
+          nextIndex += 10;
+        }
+
+        // For initial render, start one cycle up for entrance animation
+        if (!prevFormatted) {
+          nextIndex = 10 + targetDigit;
+        }
+
+        // Clamp to prevent runaway growth (wrap back after many cycles)
+        if (nextIndex >= DIGIT_ROWS - 5) {
+          // Reset to lower cycle while maintaining digit
+          nextIndex = 10 + targetDigit;
+        }
+
+        next[t.key] = nextIndex;
+      });
+
       return next;
     });
-  }, [chars, digitPositions, formatted, reduceMotion]);
+  }, [formatted, reduceMotion, tokens]);
+
+  // Calculate Y offset for a given target index
+  const getYOffset = (targetIndex: number): number => {
+    if (reduceMotion || digitHeightPx <= 0) return 0;
+    return -targetIndex * digitHeightPx;
+  };
+
+  // Reduced motion: show static formatted value
+  if (reduceMotion) {
+    return (
+      <span className={className} aria-label={formatted}>
+        {formatted}
+      </span>
+    );
+  }
 
   return (
-    <span className={`rolling-number ${className || ''}`.trim()} aria-label={formatted}>
-      {chars.map((ch, charIndex) => {
-        if (!isDigitChar(ch)) {
+    <span
+      ref={rootRef}
+      className={`rolling-number ${className || ''}`.trim()}
+      aria-label={formatted}
+    >
+      {tokens.map((t, idx) => {
+        if (t.type === 'char') {
           return (
-            <span key={`c-${charIndex}`} className="rolling-char" aria-hidden="true">
-              {ch}
+            <span key={t.key} className="rolling-char" aria-hidden="true">
+              {t.ch}
             </span>
           );
         }
 
-        const digitOrder = positionToDigitOrder.get(charIndex) ?? 0;
-        const targetIndex = digitIndices[digitOrder] ?? Number(ch);
+        const targetIndex = targetIndices[t.key] ?? safeDigit(t.ch);
+        const digitOrderDelay = Math.min(idx * staggerSeconds, 0.1);
 
         return (
-          <span key={`d-${charIndex}`} className="rolling-digit" aria-hidden="true">
+          <span key={t.key} className="rolling-digit" aria-hidden="true">
             <motion.span
               className="rolling-digit-stack"
-              animate={reduceMotion ? { y: 0 } : { y: `-${targetIndex}em` }}
-              transition={
-                reduceMotion
-                  ? { duration: 0 }
-                  : {
-                      duration: durationSeconds,
-                      ease,
-                      delay: delaySeconds + Math.min(digitOrder * staggerSeconds, 0.12),
-                    }
-              }
+              animate={{ y: getYOffset(targetIndex) }}
+              transition={{
+                duration: durationSeconds,
+                ease,
+                delay: delaySeconds + digitOrderDelay,
+              }}
             >
-              {/* Render 0-9 repeated 3 times for smooth upward rolling across changes */}
-              {Array.from({ length: 30 }, (_, i) => (
+              {Array.from({ length: DIGIT_ROWS }, (_, i) => (
                 <span key={i} className="rolling-digit-row">
                   {i % 10}
                 </span>

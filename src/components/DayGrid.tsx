@@ -28,7 +28,9 @@ export function DayGrid({ currentDay, totalDays }: DayGridProps) {
                   <div
                     key={dotIdx}
                     className="dot"
-                    style={{ backgroundColor: globalIdx < 3 ? colors.primary : colors.dotEmpty }}
+                    style={{
+                      backgroundColor: globalIdx < currentDay ? colors.primary : colors.dotEmpty,
+                    }}
                   />
                 );
               })}
